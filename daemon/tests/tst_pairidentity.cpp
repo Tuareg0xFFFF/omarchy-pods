@@ -34,6 +34,28 @@ private slots:
         QCOMPARE(PairIdentity::stateBelongsTo(owner, connecting), belongs);
     }
 
+    void wornPairKeepsControlLink_data()
+    {
+        QTest::addColumn<bool>("linkUp");
+        QTest::addColumn<bool>("podInEar");
+        QTest::addColumn<QString>("connecting");
+        QTest::addColumn<bool>("keeps");
+        // The regression: opening the case of a second pair took the link from the pair in the ears.
+        QTest::newRow("other pair, worn")         << true  << true  << "AA:BB:CC:00:00:02" << true;
+        QTest::newRow("other pair, out of ears")  << true  << false << "AA:BB:CC:00:00:02" << false;
+        QTest::newRow("other pair, link is down") << false << true  << "AA:BB:CC:00:00:02" << false;
+        QTest::newRow("same pair, worn")          << true  << true  << "aa:bb:cc:00:00:01" << false;
+    }
+
+    void wornPairKeepsControlLink()
+    {
+        QFETCH(bool, linkUp);
+        QFETCH(bool, podInEar);
+        QFETCH(QString, connecting);
+        QFETCH(bool, keeps);
+        QCOMPARE(PairIdentity::wornPairKeepsControlLink(linkUp, podInEar, "AA:BB:CC:00:00:01", connecting), keeps);
+    }
+
     void advertIsFromOtherPair_data()
     {
         QTest::addColumn<bool>("connected");
