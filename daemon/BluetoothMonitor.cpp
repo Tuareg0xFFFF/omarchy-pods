@@ -53,7 +53,7 @@ void BluetoothMonitor::registerDBusService()
     }
 }
 
-bool BluetoothMonitor::checkAlreadyConnectedDevices()
+bool BluetoothMonitor::checkAlreadyConnectedDevices(const QString &exceptAddress)
 {
     // QDBusInterface introspects the remote object from its constructor on the default 25 s
     // timeout, so setTimeout on the interface cannot bound this. Build the call directly.
@@ -97,6 +97,7 @@ bool BluetoothMonitor::checkAlreadyConnectedDevices()
 
         if (deviceProps["Connected"].toBool()) {
             QString macAddress = deviceProps["Address"].toString();
+            if (macAddress.compare(exceptAddress, Qt::CaseInsensitive) == 0) continue;
             QString deviceName = deviceProps["Name"].toString();
             emit deviceConnected(macAddress, deviceName, deviceProps.value("Modalias").toString());
             LOG_DEBUG("Found already connected AirPods: " << macAddress << " Name: " << deviceName);

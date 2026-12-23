@@ -15,7 +15,8 @@ public:
     explicit BluetoothMonitor(QObject *parent = nullptr);
     ~BluetoothMonitor() override;
 
-    bool checkAlreadyConnectedDevices();
+    // exceptAddress skips the pair the caller is leaving, so only another one can be announced.
+    bool checkAlreadyConnectedDevices(const QString &exceptAddress = QString());
     void probeDeviceConnected(const QString &macAddress, quint64 requestId);
 
 signals:

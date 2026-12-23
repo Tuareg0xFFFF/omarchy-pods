@@ -804,6 +804,12 @@ private slots:
 
     void bluezDeviceConnected(const QString &address, const QString &name, const QString &modalias)
     {
+        if (PairIdentity::wornPairKeepsControlLink(areAirpodsConnected(), m_deviceInfo->getEarDetection()->oneOrMorePodsInEar(),
+                                                   m_deviceInfo->bluetoothAddress(), address)) {
+            LOG_INFO("Another pair connected, keeping the control link with the pair in the ears: " << name);
+            return;
+        }
+
         rememberAirPodsDevice(address, name);
         m_disconnectFinalized = false;
         m_statusWatchdog->bluezConnected();
@@ -826,7 +832,7 @@ private slots:
         // Attempt to activate A2DP profile after a delay to ensure connection is established
         if (!recovering) QTimer::singleShot(2000, this, [this, address]()
         {
-            if (!address.isEmpty())
+            if (controlLinkIsFor(address))
             {
                 QString formattedAddress = address;
                 formattedAddress = formattedAddress.replace(":", "_");
@@ -851,9 +857,36 @@ private slots:
             m_statusWatchdog->linkClosed();
         }
 
+        if (!m_isSuspending && moveToOtherConnectedPair()) {
+            return;
+        }
+
         // BlueZ lowers Connected while rebuilding a profile, so try the control socket before tearing down.
         scheduleControlReconnect(address.toString(), m_lastAirPodsName,
                                  QStringLiteral("BlueZ disconnect event"));
+    }
+
+    bool controlLinkIsFor(const QString &address) const
+    {
+        return PairIdentity::stateBelongsTo(m_deviceInfo->bluetoothAddress(), address);
+    }
+
+    // BlueZ raises Connected once per link, so a pair that linked earlier is never announced again without this sweep.
+    bool moveToOtherConnectedPair()
+    {
+        if (!monitor->checkAlreadyConnectedDevices(m_deviceInfo->bluetoothAddress())) {
+            return false;
+        }
+        LOG_INFO("Moved the control link to the other connected pair");
+        return true;
+    }
+
+    // An ANC change reports both pods out for a moment, so the removal has to hold before the link moves.
+    void moveIfStillOutOfEars()
+    {
+        if (areAirpodsConnected() && !m_deviceInfo->getEarDetection()->oneOrMorePodsInEar()) {
+            moveToOtherConnectedPair();
+        }
     }
 
     void finalizeDeviceDisconnected(const QString &address, bool bluezStillConnected = false)
@@ -1206,8 +1239,10 @@ private slots:
                 const int delay = ControlReconnect::delayMs(m_retryCount, jitter);
                 LOG_INFO("Retrying connection (attempt " << m_retryCount << "/" << m_retryAttempts
                          << ", delay=" << delay << "ms, total=" << m_reconnectAttemptsTotal << ")");
-                QTimer::singleShot(delay, this, [this, device]()
-                                   { connectToDevice(device); });
+                // The link can move to another pair during the delay, and a late retry must not take it back.
+                QTimer::singleShot(delay, this, [this, device]() {
+                    if (controlLinkIsFor(device.address().toString())) connectToDevice(device);
+                });
             }
             else
             {
@@ -1348,10 +1383,13 @@ private slots:
         else if (data.size() == 8 && data.startsWith(AirPodsPackets::Parse::EAR_DETECTION))
         {
             m_statusWatchdog->earStatusReceived();
+            const bool wasWorn = m_deviceInfo->getEarDetection()->oneOrMorePodsInEar();
             m_deviceInfo->getEarDetection()->parseData(data);
             mediaController->handleEarDetection(m_deviceInfo->getEarDetection());
             if (m_deviceInfo->getEarDetection()->oneOrMorePodsInEar()) {
                 m_wornThisLink = true;
+            } else if (wasWorn) {
+                QTimer::singleShot(PairIdentity::outOfEarsSettleMs, this, &AirPodsTrayApp::moveIfStillOutOfEars);
             }
         }
         // Battery Status
